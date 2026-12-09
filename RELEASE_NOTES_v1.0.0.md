@@ -41,10 +41,10 @@ SHA-256: 4fef6d09cea9eb77c70adf42a30b55043da63448a38014e75738fb608ffee00c
 ### 从源码
 
 ```bash
-git clone https://github.com/1122438/We-Plugin.git
+git clone https://github.com/1122438/We-Plugin0.git
 ```
 
-把 `dsh-cosplay-script/` 以 link 方式加入 profile 的 `dependencies` 与 `bundles`，执行 `pnpm install`，再完全重启 DSH。详见 [README](https://github.com/1122438/We-Plugin#安装)。
+把 `dsh-cosplay-script/` 以 link 方式加入 profile 的 `dependencies` 与 `bundles`，执行 `pnpm install`，再完全重启 DSH。详见 [README](https://github.com/1122438/We-Plugin0#安装)。
 
 ## 第一次使用（5 步）
 
@@ -73,4 +73,4 @@ git clone https://github.com/1122438/We-Plugin.git
 
 基于上游 [dsh-cosplay 0.5.1](https://github.com/ZelinW1/dsh-cosplay)（MIT），并参考了 dsh-soul-md、HanaAgent、SillyTavern World Info / Author's Note / CCv3、[DSH-SoulMojito](https://github.com/LingyeSoul/DSH-SoulMojito)（GPL-3.0，仅参照未复制）、Letta / mem0 / Zep、Context Rot。
 
-完整说明、安装与对比见仓库 [README](https://github.com/1122438/We-Plugin)。
+完整说明、安装与对比见仓库 [README](https://github.com/1122438/We-Plugin0)。

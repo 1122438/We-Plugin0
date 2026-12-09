@@ -5,11 +5,11 @@
   "description": "DeepSeek Harness 插件集合。首个插件：dsh-cosplay-script（会话剧本）。",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/1122438/We-Plugin.git"
+    "url": "git+https://github.com/1122438/We-Plugin0.git"
   },
-  "homepage": "https://github.com/1122438/We-Plugin#readme",
+  "homepage": "https://github.com/1122438/We-Plugin0#readme",
   "bugs": {
-    "url": "https://github.com/1122438/We-Plugin/issues"
+    "url": "https://github.com/1122438/We-Plugin0/issues"
   },
   "license": "MIT",
   "author": "1122438",
