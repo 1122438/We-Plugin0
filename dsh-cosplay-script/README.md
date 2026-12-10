@@ -3,7 +3,7 @@
 > 给 **指定会话** 绑定角色卡。卡作为**隐藏 runtime context** 注入：用户界面不可见，模型可见。
 > 不把条目正文推进聊天，也不向模型暴露任何 `cosplay_*` 工具。
 
-![设置 → 会话剧本](https://raw.githubusercontent.com/1122438/We-Plugin0/main/docs/screenshots/settings.png)
+![设置 → 会话剧本](https://raw.githubusercontent.com/1122438/We-Plugin0/main/dsh-cosplay-script/docs/screenshots/settings.png)
 
 ## 角色卡格式
 

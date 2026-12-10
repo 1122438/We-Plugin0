@@ -6,7 +6,7 @@
 
 `v2.0.1` · `DSH 0.2.x` · `MIT` · `zero runtime deps`
 
-![设置 → 会话剧本](docs/screenshots/settings.png)
+![设置 → 会话剧本](dsh-cosplay-script/docs/screenshots/settings.png)
 
 ---
 
