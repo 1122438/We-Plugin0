@@ -1,6 +1,6 @@
 {
   "name": "dsh-cosplay-script",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "会话级角色扮演插件：小卡固定字段、大卡自由正文、每卡独立扮演提示词；卡作为隐藏 runtime context 注入，零运行时依赖。Session-scoped roleplay for DeepSeek Harness.",
   "keywords": [
     "dsh",
@@ -37,7 +37,7 @@
     "test:client": "node test/client-render.test.mjs",
     "test:readonly": "node test/readonly.test.mjs",
     "test:snapshot": "node test/snapshot.test.mjs",
-    "check": "node --check src/store.js && node --check src/index.js && node --check src/client.js && node --check src/schemastery-lite.js && node --check src/tools-lite.js && node --check src/typert-lite.js",
+    "check": "node --check src/store.js && node --check src/index.js && node --check src/client.js && node --check src/schemastery-lite.js && node --check src/typert-lite.js",
     "verify": "npm run check && npm test",
     "pack:check": "npm pack --dry-run",
     "bench": "node tools/bench.mjs"

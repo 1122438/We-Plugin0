@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1.0（2026-12-14）
+
+**适配 DSH 0.3.0-rc.1（修三处静默降级），并去掉多余的工具依赖。**
+
+- 会话列表：优先走宿主原生的 `sessionController.list()`（与侧栏同一份 `SessionSummary`，
+  标题来自 `projections.values.title`，零额外 IO）。0.3.0 移除了
+  `sessionProjectionCache.cachedSnapshot()/cachedPredecessorTitle()`，旧的兜底路径改用
+  `sessionProjections.getProjectionsFromCache(header, ['title'])`，旧缓存服务仅作 0.2.x 兜底。
+- 观察租约：0.3.0 的 `SessionObservation` 只有 `[Symbol.dispose]()`（没有 `release()`），
+  旧的 `lease?.release?.()` 是空操作、每次读标题都泄漏一个 pin。现在优先 `data.readEvents()`，
+  兜底 `events`，finally 用 `Symbol.dispose` 释放。
+- 角色卡注入：0.3.0 的 `AssembleContext` 带 `session`，优先读 `assembly.session.id`，
+  退回 `assembly.scope.id`（0.2.x）。
+- 诊断：`cardText` 命中渲染缓存时也记 `cardSeen`，修掉每轮误报「角色卡 context 未进入本次请求」。
+- 读日志兜底的首条用户消息：0.3.0 的 `user/message` 事件 data 就是 UserMessage 本体
+  （`data.content`），原代码读 `data.message.content` 恒为空；两种形状都兼容。
+- 客户端：`mutate` 在传输失败时抛错（不再把失败提示成「已保存」「已开启」）；
+  新建同名角色不再误把旧卡当成刚保存的卡；设置页打开时不再自动删除失效绑定，
+  改为提示 + 显式「清理失效绑定」按钮。
+- 工程：`inject` 去掉已不再使用的 `tools` 服务；删除 `src/tools-lite.js`；
+  设置页 section 注册改用原生 `order`；`clearSession` 注释与行为对齐（会清本场提示）。
+
 ## 2.0.1（2026-11-30）
 
 - **深度对话预设内置**：`roleplay-deep`（角色扮演_深度）现在由插件自己的 `cordis.patch.yml` 插入，安装即用，不再依赖单独的 preset bundle。

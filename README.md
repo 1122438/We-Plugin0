@@ -4,7 +4,7 @@
 
 **DeepSeek Harness 的会话级角色扮演插件。** 角色卡走一条隐藏的 runtime context：模型看得见，你看不见。只影响你绑定的那个会话。
 
-`v2.0.1` · `DSH 0.2.x` · `MIT` · `zero runtime deps`
+`v2.1.0` · `DSH 0.3.x` · `MIT` · `zero runtime deps`
 
 ![设置 → 会话剧本](dsh-cosplay-script/docs/screenshots/settings.png)
 
@@ -59,10 +59,10 @@
 
 ## 安装
 
-从 [Releases](https://github.com/1122438/We-Plugin0/releases/latest) 下载 `dsh-cosplay-script-2.0.1.tgz`，然后：
+从 [Releases](https://github.com/1122438/We-Plugin0/releases/latest) 下载 `dsh-cosplay-script-2.1.0.tgz`，然后：
 
 ```bash
-dsh plugin --profile desktop add ./dsh-cosplay-script-2.0.1.tgz
+dsh plugin --profile desktop add ./dsh-cosplay-script-2.1.0.tgz
 ```
 
 重启 DSH，打开 设置 → 会话剧本，新建一张卡，绑定到会话。

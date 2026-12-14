@@ -120,7 +120,11 @@ window.__ModuleLoader__.load({
         },
         async mutate(fn) {
           const res = await call(fn)
-          if (res === undefined) return undefined
+          if (res === undefined) {
+            // 传输失败 / 远端未挂载：call() 已把快照标成 unavailable。
+            // 必须抛错，否则调用方会把失败当成成功（提示「已保存」但什么都没写）。
+            throw new Error(snapshot.error ?? 'cosplay Remote 不可用')
+          }
           if (res.ok) { settle({ status: 'ready', value: res.value }); return res.value }
           throw new Error(res.error?.message ?? '写入失败')
         },
@@ -219,7 +223,7 @@ window.__ModuleLoader__.load({
             cosplayRemote = remote
             unregisters.push(child.slots.inject('settings.section', () =>
               child.slots.register(
-                { name: 'settings.section', id: 'cosplay', priority: 100, label: '会话剧本' },
+                { name: 'settings.section', id: 'cosplay', order: 60, label: '会话剧本' },
                 () => React.createElement(CosplaySectionV4, { store }),
               ),
             ))
@@ -581,7 +585,6 @@ window.__ModuleLoader__.load({
       const currentSessionId = sessionId || manualSessionId
       const currentState = currentSessionId ? (value?.sessions?.[currentSessionId] ?? null) : null
       const validRoleIds = new Set(roles.map((role) => role.id))
-      const validSessionIds = new Set(Array.isArray(sessions) ? sessions.map((session) => session.id) : [])
 
       useEffect(() => {
         if (sessionId || manualSessionId || !Array.isArray(sessions) || sessions.length === 0) return
@@ -593,24 +596,6 @@ window.__ModuleLoader__.load({
         const saved = value?.sessions?.[currentSessionId]?.roleId || ''
         setRoleId(saved)
       }, [currentSessionId, value])
-      // 会话/角色已删除时自动清理失效绑定；只在会话列表成功加载后执行。
-      useEffect(() => {
-        if (!sessionsLoaded || sessionError) return
-        const knownRoles = new Set((value?.roles ?? []).map((role) => role.id))
-        const stale = Object.entries(value?.sessions ?? {})
-          .filter(([sid, st]) => !validSessionIds.has(sid) || !st?.roleId || !knownRoles.has(st.roleId))
-          .map(([sid]) => sid)
-        if (stale.length === 0) return
-        let alive = true
-        void (async () => {
-          for (const sid of stale) {
-            if (!alive) return
-            try { await store.mutate((remote) => remote.clearSession(sid)) } catch { /* ignore */ }
-          }
-        })()
-        return () => { alive = false }
-      }, [sessionsLoaded, sessionError, validSessionIds, value?.sessions, value?.roles, store])
-
       const update = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), [])
       const updateSmall = useCallback((key, text) => setForm((f) => ({
         ...f,
@@ -644,9 +629,14 @@ window.__ModuleLoader__.load({
             body: form.body,
             roleplayPrompt: form.roleplayPrompt,
           }
+          const knownIds = new Set((value?.roles ?? []).map((role) => role.id))
           if (editingId) card.id = editingId
           const next = await store.mutate((remote) => remote.upsertRole(card))
-          const saved = (next?.roles || []).find((role) => role.id === card.id || role.name === name)
+          const roles = next?.roles || []
+          // 编辑按 id；新建取「本次新增的那张」——同名旧卡不能被误认成刚保存的卡。
+          const saved = card.id
+            ? roles.find((role) => role.id === card.id)
+            : roles.find((role) => !knownIds.has(role.id) && role.name === name)
           if (saved) {
             setEditingId(saved.id)
             setForm(formFromRole(saved))
@@ -657,7 +647,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(false)
         }
-      }, [form, editingId, store])
+      }, [form, editingId, value, store])
 
       const removeRole = useCallback((role) => {
         if (pendingDelete !== role.id) {
@@ -691,6 +681,30 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }, [currentSessionId, store])
+      const staleBindings = useMemo(() => {
+        if (!sessionsLoaded || sessionError) return []
+        const knownRoles = new Set((value?.roles ?? []).map((role) => role.id))
+        const ids = new Set(Array.isArray(sessions) ? sessions.map((session) => session.id) : [])
+        return Object.entries(value?.sessions ?? {})
+          .filter(([sid, st]) => !ids.has(sid) || !st?.roleId || !knownRoles.has(st.roleId))
+          .map(([sid]) => sid)
+      }, [sessionsLoaded, sessionError, sessions, value?.sessions, value?.roles])
+
+      const cleanStaleBindings = useCallback(async () => {
+        if (staleBindings.length === 0) return
+        setBusy(true)
+        try {
+          for (const sid of staleBindings) {
+            await store.mutate((remote) => remote.clearSession(sid))
+          }
+          notifyMessage(`已清理 ${staleBindings.length} 条失效绑定`)
+        } catch (error) {
+          notifyMessage(String(error && error.message ? error.message : error), true)
+        } finally {
+          setBusy(false)
+        }
+      }, [staleBindings, store, notifyMessage])
+
       const previewRoleId = currentState?.roleId || editingId
       const previewRole = roles.find((role) => role.id === previewRoleId)
       const loadPreview = useCallback(async () => {
@@ -896,6 +910,14 @@ window.__ModuleLoader__.load({
           }, notice) : null,
         ),
 
+        staleBindings.length > 0 ? h('div', { key: 'stale', style: styles.card },
+          h('div', { style: styles.hint }, `有 ${staleBindings.length} 条失效绑定（会话或角色已删除）。它们不会再注入角色卡。`),
+          h('div', { style: styles.row },
+            h('button', { style: styles.button, disabled: busy, onClick: () => { void cleanStaleBindings() } }, '清理失效绑定'),
+            h('span', { style: styles.fieldHint }, '清理会一并删除这些会话的本场提示。'),
+          ),
+        ) : null,
+
         roleLibrary,
 
         h(RoleEditor, {
@@ -905,7 +927,7 @@ window.__ModuleLoader__.load({
 
         sessionBinding,
 
-        h('div', { style: styles.fieldHint }, '会话剧本 v1.0.1 · 小卡通用骨架 / 大卡自由正文 · 每张卡独立扮演提示词'),
+        h('div', { style: styles.fieldHint }, '会话剧本 v2.1.0 · 小卡通用骨架 / 大卡自由正文 · 每张卡独立扮演提示词'),
       )
     }
   },

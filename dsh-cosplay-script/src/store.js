@@ -380,10 +380,8 @@ export function setSessionEnabled(state, sessionId, enabled) {
 }
 
 /**
- * 清除某个会话的绑定（恢复默认身份）。
- *
- * 注意：不清除「本场提示」——它属于这个聊天，不属于角色绑定；
- * 解绑/换角色不应该让用户丢掉刚写的场景提示。需要清理时显式 setSessionNote('')。
+ * 清除某个会话的绑定（恢复默认身份），连同该会话的「本场提示」一起清掉
+ * （与 setSessionNote('', 清除) 的语义一致，单测也锁定了这一点）。
  */
 export function clearSession(state, sessionId) {
   assertSessionId(sessionId)

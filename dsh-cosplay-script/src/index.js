@@ -4,8 +4,8 @@
  * 当前版本（v2.0.0 / 卡 v7）。与上游 0.5.1 的关键差异：
  *
  *   1. **注入方式：卡走隐藏 runtime context**
- *      标准/深度对话都通过 `cosplay:card` context 注入，用户界面不可见；
- *      不注册 `cosplay:core` section，不把条目正文推进聊天。
+ *      所有会话预设都通过 `cosplay:card` context 注入，用户界面不可见；
+ *      不注册 section，不注册任何模型工具，不把条目正文推进聊天。
  *
  *   2. **作用域：全局 → 会话级**
  *      按会话查表渲染；另保留每会话「本场提示」（sessionNotes）数据。
@@ -17,8 +17,8 @@
  *   4. **持久化：$DSH_HOME/cosplay/<profile>.json**
  *      profile 重建/插件禁用不会连带丢卡；写入前留快照。
  *
- * 注：`AssembleContext` 的类型声明只有 `{ scope?, signal? }`（没有 `agent`），
- * 所以这里只用有类型声明的 `scope`，并对 `scope === undefined`（全局组装）做兜底。
+ * 注：0.3.0 起 `AssembleContext` 带 `session`（以及 `agent`）；`scope` 仍是 Agent 对象。
+ * 这里优先读 `assembly.session.id`，退回 `assembly.scope.id`，并对无会话的全局组装做兜底。
  *
  * ⚠ 零外部依赖约束（重要）：
  *   本插件以 `link:` 方式安装在 plugin-src 下。pnpm **不会**为 link 包安装
@@ -26,10 +26,10 @@
  *   （实测：从 plugin-src 里 require.resolve('@deepseek-ai/schemastery') → MODULE_NOT_FOUND）。
  *   因此这里**不能** import 任何内核包，否则宿主加载阶段抛 MODULE_NOT_FOUND，
  *   症状是「设置页里整个「角色扮演」页签消失」。
- *   三个内核包分别用本目录下的 *-lite.js 等价替换：
+ *   两个内核包分别用本目录下的 *-lite.js 等价替换：
  *     @deepseek-ai/schemastery          → ./schemastery-lite.js
- *     @deepseek-ai/dsh-tools            → ./tools-lite.js
  *     @deepseek-ai/dsh-typert-protocol  → ./typert-lite.js
+ *   （v2.0 起已不再注册任何模型工具，tools-lite 已删除。）
  *   佐证：OFM / conversation-manager 也是 link 安装且正常工作，它们的
  *   dependencies 全是空、只 import 内置模块与相对路径。
  */
@@ -64,9 +64,10 @@ export const name = 'cosplay-core'
  * `typert` 必须显式声明。
  *
  * 已验证这些服务在宿主中都存在（否则 apply 永不执行、设置页消失）：
- *   systemPrompt / tools / typert / settings —— 均由 dsh-base 提供。
+ *   systemPrompt / typert / settings —— 均由 dsh-base 提供。
+ *   不声明 `tools`：本插件不注册任何模型工具，不需要这个硬依赖。
  */
-export const inject = ['settings', 'systemPrompt', 'tools', 'typert']
+export const inject = ['settings', 'systemPrompt', 'typert']
 
 /** profile 条目 id：cordis.patch.yml 里 `- id: cosplay-core` 必须与此一致。 */
 export const ENTRY_ID = 'cosplay-core'
@@ -407,29 +408,38 @@ function writeStateFile(ctx, state) {
 /**
  * 从投影缓存读会话标题（零 IO 快路径）。
  *
- * 内核 `cachedSnapshot(meta, ['title'])` 返回 `{ asOfSeq, values: { title } }`，
- * 其中 title 是 `string | null`（见 dsh-session-title 的 titleProjectionDefinition，
- * stateSchema 为 `z.string().min(1).nullable()`）。
+ * DSH 0.3.0 起读取面是 `sessionProjections.getProjectionsFromCache(header, ['title'])`；
+ * 0.2.x 的 `sessionProjectionCache.cachedSnapshot(meta, ['title'])` / `cachedPredecessorTitle`
+ * 在 0.3.0 已被删除，只作为旧宿主的兜底保留。两代返回的都是 `{ values: { title: string | null } }`。
  *
- * @param cache - sessionProjectionCache 服务。
- * @param meta - 会话原始记录（lifecycle identity witness）。
+ * @param projections - `sessionProjections` 服务（0.3.x，可缺省）。
+ * @param cache - `sessionProjectionCache` 服务（0.2.x，可缺省）。
+ * @param meta - 会话头（lifecycle identity witness）。
  * @returns 标题；不可用时返回空串。
  */
-function readCachedTitle(cache, meta) {
-  const pick = (block) => {
-    const t = block?.values?.title
-    return typeof t === 'string' && t.trim() ? t.trim() : ''
-  }
+function pickCachedTitle(block) {
+  const value = block?.values?.title
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function readCachedTitle(projections, cache, meta) {
   try {
-    if (typeof cache.cachedSnapshot === 'function') {
-      const t = pick(cache.cachedSnapshot(meta, ['title']))
-      if (t) return t
+    if (projections !== undefined && typeof projections.getProjectionsFromCache === 'function') {
+      const hit = pickCachedTitle(projections.getProjectionsFromCache(meta, ['title']))
+        || pickCachedTitle(projections.getProjectionsFromCache(meta, ['title'], { acceptLowerFormatVersion: true }))
+      if (hit) return hit
     }
-  } catch { /* 继续尝试 predecessor */ }
+  } catch { /* 继续尝试旧宿主 */ }
   try {
-    if (typeof cache.cachedPredecessorTitle === 'function') {
-      const t = pick(cache.cachedPredecessorTitle(meta))
-      if (t) return t
+    if (cache !== undefined && typeof cache.cachedSnapshot === 'function') {
+      const hit = pickCachedTitle(cache.cachedSnapshot(meta, ['title']))
+      if (hit) return hit
+    }
+  } catch { /* 继续尝试 */ }
+  try {
+    if (cache !== undefined && typeof cache.cachedPredecessorTitle === 'function') {
+      const hit = pickCachedTitle(cache.cachedPredecessorTitle(meta))
+      if (hit) return hit
     }
   } catch { /* ignore */ }
   return ''
@@ -459,27 +469,28 @@ class CosplayRuntime extends TypertRemoteService {
   /**
    * 列出会话，供设置页的会话选择器使用。
    *
-   * 标题来源：SessionHeader **没有 title 字段**（见 dsh-session 的
-   * validateSessionHeader）。标题由 dsh-session-title 以 `session/title`
-   * 事件追加进会话日志，因此这里逐条用 sessionQuery.observeSession() 读取
-   * 最新一条 `session/title` 事件。
-   *
-   * 读取标题失败不致命：退回「首条用户消息摘要」再退回 session id 尾段。
+   * 首选宿主自己的会话列表（0.3.0 的 `sessionController.list`）：它返回的 `SessionSummary`
+   * 已带 `projections.values.title`、`updatedAt`、`cwd`，与侧栏看到的是同一份数据，零额外 IO。
+   * 宿主缺这个服务时退回 `sessionQuery.listSessions()` + 投影缓存 + 有界读日志兜底。
    */
   async listSessions() {
-    // 多重兜底取 sessionQuery：ctx.get / ctx.reflect.get / 直接属性。
-    let query
-    try {
-      if (typeof this.ctx?.get === 'function') query = this.ctx.get('sessionQuery')
-    } catch { /* 属性守卫可能抛错，继续尝试下一种 */ }
-    if (query === undefined) {
+    const controller = this._service('sessionController')
+    if (controller !== undefined && typeof controller.list === 'function') {
       try {
-        if (typeof this.ctx?.reflect?.get === 'function') query = this.ctx.reflect.get('sessionQuery')
-      } catch { /* ignore */ }
+        const value = await controller.list({}, new AbortController().signal)
+        if (Array.isArray(value?.items)) {
+          const sessions = value.items.map((item) => ({
+            id: typeof item?.sessionId === 'string' ? item.sessionId : '',
+            cwd: typeof item?.cwd === 'string' ? item.cwd : '',
+            time: typeof item?.updatedAt === 'number' ? item.updatedAt : 0,
+            title: typeof item?.projections?.values?.title === 'string' ? item.projections.values.title : '',
+          })).filter((item) => item.id !== '')
+          return { ok: true, sessions, reason: '' }
+        }
+      } catch { /* 回退到 sessionQuery 路径 */ }
     }
-    if (query === undefined) {
-      try { query = this.ctx?.sessionQuery } catch { /* ignore */ }
-    }
+
+    const query = this._service('sessionQuery')
     if (query === undefined || typeof query.listSessions !== 'function') {
       return { ok: false, sessions: [], reason: '宿主未提供 sessionQuery 服务' }
     }
@@ -493,24 +504,19 @@ class CosplayRuntime extends TypertRemoteService {
           cwd: typeof header.cwd === 'string' ? header.cwd : '',
           time: typeof header.createdAt === 'number' ? header.createdAt
             : typeof header.time === 'number' ? header.time : 0,
-          // 投影缓存要的是 **header**（它读 meta.id / meta.version / meta.createdAt /
-          // meta.cwd / meta.isSeeded），不是整条记录 { header, live, persisted }。
-          // 传错会导致 meta.id 为 undefined → 缓存永不命中 → 退回读日志。
           __header: header,
         }
       }).filter((s) => s.id)
 
-      // ── 快路径：投影缓存（零 IO）────────────────────────────────────────
-      // 内核的 sessionProjectionCache.cachedSnapshot(header, ['title']) 直接返回
-      // 已折叠的标题，不读会话日志 —— DSH 自己的会话列表就用这条路径。
-      const cache = this._projectionCache()
-      const withTitles = list.map((s) => {
-        const title = cache === undefined ? '' : readCachedTitle(cache, s.__header)
-        return { ...s, title }
-      })
+      // 标题来源：投影缓存（零 IO）；旧宿主用 sessionProjectionCache，新宿主用 sessionProjections。
+      const projections = this._service('sessionProjections')
+      const cache = this._service('sessionProjectionCache')
+      const withTitles = list.map((s) => ({
+        ...s,
+        title: readCachedTitle(projections, cache, s.__header),
+      }))
 
-      // ── 慢路径：仅对缓存缺失的最多 8 条读日志（有界并发 4）──────────────
-      // 这条只发生在新会话/缓存未落盘时，且严格限制数量，避免一次扫 40 份日志。
+      // 仅对缓存缺失的最多 8 条读日志（有界并发 4）。
       const missing = withTitles
         .map((s, i) => ({ s, i }))
         .filter((x) => !x.s.title)
@@ -531,7 +537,6 @@ class CosplayRuntime extends TypertRemoteService {
         await Promise.all(Array.from({ length: Math.min(CONCURRENCY, missing.length) }, worker))
       }
 
-      // 剥掉内部字段，只暴露给前端的字段
       const sessions = withTitles.map(({ __header, ...rest }) => rest)
       return { ok: true, sessions, reason: '' }
     } catch (error) {
@@ -539,16 +544,16 @@ class CosplayRuntime extends TypertRemoteService {
     }
   }
 
-  /** 取 sessionProjectionCache 服务（运行时安全访问）。 */
-  _projectionCache() {
+  /** 取宿主服务（兼容 ctx.get / ctx.reflect.get / 直接属性三层读法）。 */
+  _service(name) {
     for (const getter of [
-      () => this.ctx?.get?.('sessionProjectionCache'),
-      () => this.ctx?.reflect?.get?.('sessionProjectionCache'),
-      () => this.ctx?.sessionProjectionCache,
+      () => this.ctx?.get?.(name),
+      () => this.ctx?.reflect?.get?.(name),
+      () => this.ctx?.[name],
     ]) {
       try {
-        const v = getter()
-        if (v !== undefined) return v
+        const value = getter()
+        if (value !== undefined) return value
       } catch { /* 继续下一种 */ }
     }
     return undefined
@@ -564,7 +569,10 @@ class CosplayRuntime extends TypertRemoteService {
     let lease
     try {
       lease = await query.observeSession(sessionId, { projectionMode: 'none' })
-      const events = lease?.events ?? []
+      // 0.3.0：observation 以 Symbol.dispose 释放；events 已标 deprecated，优先走 data.readEvents()。
+      const events = typeof lease?.data?.readEvents === 'function'
+        ? await lease.data.readEvents()
+        : (lease?.events ?? [])
       for (let i = events.length - 1; i >= 0; i--) {
         const e = events[i]
         if (e?.type !== 'session/title') continue
@@ -573,7 +581,8 @@ class CosplayRuntime extends TypertRemoteService {
       }
       for (const e of events) {
         if (e?.type !== 'user/message') continue
-        const content = e?.data?.message?.content
+        // 事件 data 就是 UserMessage 本身（content 直接在 data 上）；旧形状的 data.message 作为兜底。
+        const content = e?.data?.content ?? e?.data?.message?.content
         const text = Array.isArray(content)
           ? content.filter((b) => b && b.type === 'text').map((b) => b.text).join(' ')
           : typeof content === 'string' ? content : ''
@@ -584,7 +593,11 @@ class CosplayRuntime extends TypertRemoteService {
     } catch {
       return ''
     } finally {
-      try { await lease?.release?.() } catch { /* ignore */ }
+      try {
+        // 0.3.0 的 SessionObservation 只有 [Symbol.dispose]；0.2.x 的 release() 作为兜底。
+        if (typeof lease?.[Symbol.dispose] === 'function') lease[Symbol.dispose]()
+        else if (typeof lease?.release === 'function') await lease.release()
+      } catch { /* ignore */ }
     }
   }
   // ── 写操作 ────────────────────────────────────────────────────────────────
@@ -916,23 +929,24 @@ export function apply(ctx, config) {
   }
 
   // ── 关闭自动生成的设置表单（本插件自带设置页） ─────────────────────────────
-  ctx.inject(['settings'], (child) => {
-    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
-  })
+  // settings 已在 inject 里声明，直接用即可（不再嵌套一层 ctx.inject）。
+  ctx.effect(() => ctx.settings.configure({ auto: false }, ctx.fiber), 'dsh-cosplay-script: settings presentation')
 
   // ── 注入层：唯一一条 cosplay:card runtime context ───────────────────────────
   const cardCache = new WeakMap()
   const cardText = (assembly) => {
-    const sessionId = assembly?.scope?.id
+    // 0.3.0 的 AssembleContext 带 session；scope 仍是 Agent（其 id 同样等于会话 id）。
+    const sessionId = assembly?.session?.id ?? assembly?.scope?.id
     if (typeof sessionId !== 'string' || !sessionId) return ''
     try {
       const role = resolveSessionRole(read(), sessionId)
       if (!role) return ''
       const hit = cardCache.get(role)
+      // 命中缓存也要记「本轮见过卡」，否则 inbox 诊断会误报卡片没进请求。
+      cardSeen.add(sessionId)
       if (hit !== undefined) return hit
       const text = renderFullCard(role)
       cardCache.set(role, text)
-      cardSeen.add(sessionId)
       return text
     } catch (error) {
       console.warn('[dsh-cosplay-script] card render failed:', String(error?.message ?? error))

@@ -77,6 +77,14 @@ npm run verify
 
 覆盖：新模型归一化、旧卡迁移、小/大卡渲染、会话绑定、隐藏 context、并发写入、客户端描述符对齐。
 
+## 兼容性
+
+面向 DSH 0.3.0-rc.1：会话列表走原生 `sessionController.list`，标题读 `sessionProjections`
+的投影缓存，卡片注入读 `AssembleContext.session.id`。不声明 `tools` 服务依赖——本插件不注册
+任何模型工具，卡片只作为 `cosplay:card` runtime context 注入。
+
+对 0.2.x 保留兜底（`sessionQuery` + `sessionProjectionCache` + `scope.id`），但主路径是原生的。
+
 ## 已知限制
 
 - 卡在 runtime context 中，长对话可能被压缩；

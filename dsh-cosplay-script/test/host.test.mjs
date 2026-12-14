@@ -55,7 +55,7 @@ const baseCtx = {
   },
   tools: { register: (t) => { registered.tools.push(t); return () => {} } },
   typert: { register: () => () => {} },
-  settings: { update: async () => { throw new Error('No configurable plugin entry') } },
+  settings: { configure: () => () => {}, update: async () => { throw new Error('No configurable plugin entry') } },
   reflect,
   get: (k) => services.get(k),
   fiber: {},
@@ -93,6 +93,7 @@ const config = {
 }
 
 const mod = await import(`file:///${SRC_DIR.replace(/\\/g, '/')}/index.js`)
+assert.equal(mod.inject.includes('tools'), false, '插件不应依赖 tools 服务（不再注册任何模型工具）')
 mod.apply(baseCtx, config)
 
 // ── 1. 注册形态 ──────────────────────────────────────────────────────────────
@@ -225,6 +226,74 @@ assert.deepEqual(roundTrip.pinned, { text: '不要替用户做决定' })
 // ── 2.5 本场提示已下线：卡 context 不包含提示 ─────────────────────────────
 assert.doesNotMatch(cardCtx.text({ scope: { id: 'session-A' } }), /## 本场提示/, '本场提示不应拼进角色卡 context')
 assert.equal(registered.contexts.some((c) => c.name === 'cosplay:note'), false, '本场提示 context 不应注册')
+
+// ── 12. 0.3.0：AssembleContext 带 session；缓存命中也要记 cardSeen ──────────
+assert.match(cardCtx.text({ session: { id: 'session-B' } }), /角色B/, '应优先读 AssembleContext.session.id')
+await svc.setEnabled(true)
+await svc.bindSession('session-B', 'role-b', true)
+const fireInbox = (sid) => eventHandlers.get('agent/inbox/claimed')?.({ agent: { session: { id: sid } }, message: {}, turn: 1 })
+cardCtx.text({ session: { id: 'session-B' } })
+fireInbox('session-B')
+cardCtx.text({ session: { id: 'session-B' } })   // 同一 role 对象：走缓存命中
+fireInbox('session-B')
+assert.equal(svc.getState().health, undefined, '缓存命中不应误报「角色卡没进请求」')
+
+// ── 13. 0.3.0：listSessions 首选原生 sessionController.list ───────────────
+services.set('sessionController', {
+  list: async () => ({
+    items: [
+      { sessionId: 's-native', updatedAt: 123, cwd: '/p', projections: { values: { title: '原生标题' } } },
+      { sessionId: 's-blank', updatedAt: 124, cwd: '/p' },
+      { updatedAt: 125 },
+    ],
+  }),
+})
+const nativeList = await svc.listSessions()
+assert.equal(nativeList.ok, true)
+assert.equal(nativeList.sessions.length, 2, '没有 id 的条目应被丢弃')
+assert.equal(nativeList.sessions.find((x) => x.id === 's-native').title, '原生标题')
+assert.equal(nativeList.sessions.find((x) => x.id === 's-blank').title, '')
+services.delete('sessionController')
+
+// ── 14. 兜底：sessionQuery + sessionProjections 投影缓存 ──────────────────
+const cacheCalls = []
+services.set('sessionQuery', {
+  listSessions: async () => [{ header: { id: 's-proj', cwd: '/x', createdAt: 5 } }],
+  observeSession: async () => { throw new Error('有缓存时不应读日志') },
+})
+services.set('sessionProjections', {
+  getProjectionsFromCache: (header, keys) => {
+    cacheCalls.push([header.id, keys])
+    return { values: { title: '缓存标题' } }
+  },
+})
+const cachedList = await svc.listSessions()
+assert.equal(cachedList.sessions[0].title, '缓存标题')
+assert.deepEqual(cacheCalls[0][1], ['title'], '按 title 键读投影缓存')
+assert.equal(cacheCalls[0][0], 's-proj')
+services.delete('sessionProjections')
+
+// ── 15. 兜底：observeSession 的 lease 必须用 Symbol.dispose 释放 ───────────
+let disposed = 0
+let readEventsCalls = 0
+services.set('sessionQuery', {
+  listSessions: async () => [{ header: { id: 's-log', cwd: '/x', createdAt: 5 } }],
+  observeSession: async () => ({
+    data: {
+      readEvents: async () => {
+        readEventsCalls += 1
+        return [{ type: 'user/message', data: { content: [{ type: 'text', text: '第一条用户消息 ' }] } }]
+      },
+    },
+    events: [],
+    [Symbol.dispose]: () => { disposed += 1 },
+  }),
+})
+const logList = await svc.listSessions()
+assert.equal(logList.sessions[0].title, '第一条用户消息')
+assert.equal(readEventsCalls, 1, '应优先用 data.readEvents()')
+assert.equal(disposed, 1, 'observation 必须释放（[Symbol.dispose]）')
+services.delete('sessionQuery')
 
 console.log('✓ 主机侧集成测试全部通过')
 console.log(`  section: ${registered.sections.length} 个 | context: ${registered.contexts.length} 个 | tools: ${registered.tools.length} 个 | Remote 端点: ${methods.length} 个`)

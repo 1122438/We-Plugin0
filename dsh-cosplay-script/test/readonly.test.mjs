@@ -37,7 +37,7 @@ const ctx = {
   on: () => () => {},
   tools: { register: () => () => {} },
   typert: { register: () => () => {} },
-  settings: { update: async () => {} },
+  settings: { configure: () => () => {}, update: async () => {} },
   reflect: {
     props: {},
     provide(name, value) { services.set(name, value); return async () => services.delete(name) },
