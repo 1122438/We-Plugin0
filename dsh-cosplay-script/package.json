@@ -1,6 +1,6 @@
 {
   "name": "dsh-cosplay-script",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "会话级角色扮演插件：小卡固定字段、大卡自由正文、每卡独立扮演提示词；卡作为隐藏 runtime context 注入，零运行时依赖。Session-scoped roleplay for DeepSeek Harness.",
   "keywords": [
     "dsh",
@@ -28,7 +28,8 @@
     "LICENSE"
   ],
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.3.0-rc.1 <0.5.0-0"
   },
   "scripts": {
     "test": "node test/store.test.mjs && node test/host.test.mjs && node test/client-render.test.mjs && node test/readonly.test.mjs && node test/snapshot.test.mjs",

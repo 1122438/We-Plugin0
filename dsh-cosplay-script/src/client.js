@@ -15,8 +15,9 @@
  *      否则客户端 `requireStrictInputs` 会让 `$mount` 抛错；result 可用 `src-json`。
  *   2. 挂载必须由 async `apply` 自身 await 并 return disposer；**不要**包在
  *      `ctx.effect(async () => ...)` 里 —— 那里抛出的 rejection 会被 cordis 静默吞掉。
- *   3. 挂载后直接用 `ctx.remote.cosplay` 取命名空间；**不要**在本插件 inject
- *      `remote.cosplay`（自挂自取会自依赖死锁）。
+ *   3. 挂载后用 `ctx.get()` 取命名空间服务（0.4 为 `remote:cosplay`，0.3 为 `remote.cosplay`）；
+ *      **不要** inject 这类关联键：0.4 已把点号改为冒号，旧点号只是过渡兼容，
+ *      且自挂自取会自依赖死锁。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-cosplay-script',
@@ -217,8 +218,10 @@ window.__ModuleLoader__.load({
         }
         try {
           const disposeRemote = await ctx.remote.$mount(COSPLAY_REMOTE)
-          const ui = ctx.inject(['remote.cosplay', 'slots'], (child) => {
-            const remote = child.remote?.cosplay
+          // 不写任何一代的关联键：0.4 是 `remote:cosplay`，0.3 是 `remote.cosplay`。
+          // `$mount` 完成后用 `ctx.get` 直接取命名空间服务，不走已弃用的属性代理。
+          const remote = ctx.get('remote:cosplay') ?? ctx.get('remote.cosplay')
+          const ui = ctx.inject(['slots'], (child) => {
             if (remote === undefined) throw new Error('the cosplay Remote namespace did not resolve after mount')
             cosplayRemote = remote
             unregisters.push(child.slots.inject('settings.section', () =>
@@ -509,7 +512,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
           h('label', { style: styles.fieldLabel }, '角色名'),
           h('input', {
-            style: { ...styles.input, width: '100%', minWidth: 0 },
+            style: { ...styles.input, width: '100%', minWidth: 0, boxSizing: 'border-box' },
             value: form.name,
             placeholder: '例如：洁尔佩塔',
             onChange: (event) => update({ name: event.target.value }),
@@ -927,7 +930,7 @@ window.__ModuleLoader__.load({
 
         sessionBinding,
 
-        h('div', { style: styles.fieldHint }, '会话剧本 v2.1.0 · 小卡通用骨架 / 大卡自由正文 · 每张卡独立扮演提示词'),
+        h('div', { style: styles.fieldHint }, '会话剧本 v2.1.1 · 小卡通用骨架 / 大卡自由正文 · 每张卡独立扮演提示词'),
       )
     }
   },

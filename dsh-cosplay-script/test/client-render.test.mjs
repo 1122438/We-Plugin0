@@ -68,18 +68,22 @@ test('client: 设置页 section 能渲染（无 TDZ / 空返回）', async () =>
       return () => {}
     },
   }
-  const child = { remote: { cosplay: remote }, slots }
+  const child = { slots }
+  const injected = []
+  let mounted = 0
   const ctx = {
-    remote: { $mount: async () => () => {} },
+    // 0.4 的 remote:cosplay 用 ctx.get 直接取，不通过属性代理，也不需要 inject 关联键。
+    remote: { $mount: async () => { mounted += 1; return () => {} } },
     inject: (deps, cb) => {
-      if (deps.length > 1) cb(child)
+      injected.push([...deps])
+      if (deps.includes('slots')) cb(child)
       else cb({ effect: (fn) => fn(), settings: { configure: () => () => {} } })
       return Object.assign(Promise.resolve(), { dispose: async () => {} })
     },
     effect: (fn) => { fn(); return () => {} },
     typert: { register: () => () => {} },
     settings: { update: async () => {} },
-    get: () => undefined,
+    get: (name) => name === 'remote:cosplay' ? remote : undefined,
     on: () => () => {},
     fiber: {},
   }
@@ -93,6 +97,8 @@ test('client: 设置页 section 能渲染（无 TDZ / 空返回）', async () =>
   await mod.apply(ctx)
   await new Promise((resolve) => setTimeout(resolve, 30))
 
+  assert.equal(mounted, 1, '应先挂载 cosplay Remote')
+  assert.deepEqual(injected, [['slots']], '只注入 slots，不再依赖已弃用的 remote.cosplay 关联键')
   assert.equal(typeof sectionRender, 'function', '应注册 settings.section')
   const element = sectionRender()
   // 第一帧：getState 未 resolve，走 loading 分支。
@@ -132,4 +138,5 @@ test('client: 设置页 section 能渲染（无 TDZ / 空返回）', async () =>
   assert.ok(text.includes('小卡'), '应显示卡类型')
   assert.ok(text.includes('25~40 字符'), '总开关下应有阅读宽度提示')
   assert.equal(text.includes('本场提示（小卡）'), false, '本场提示 UI 已下线')
+  assert.ok(text.includes('会话剧本 v2.1.1'), '页脚版本应与插件版本一致')
 })

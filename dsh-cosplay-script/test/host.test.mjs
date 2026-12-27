@@ -238,21 +238,45 @@ cardCtx.text({ session: { id: 'session-B' } })   // 同一 role 对象：走缓�
 fireInbox('session-B')
 assert.equal(svc.getState().health, undefined, '缓存命中不应误报「角色卡没进请求」')
 
-// ── 13. 0.3.0：listSessions 首选原生 sessionController.list ───────────────
+// ── 13. listSessions 首选原生 sessionController.list（兼容 0.4 与 0.3 两代签名） ──
+const nativeItems = [
+  { sessionId: 's-native', updatedAt: 123, cwd: '/p', projections: { values: { title: '原生标题' } } },
+  { sessionId: 's-blank', updatedAt: 124, cwd: '/p' },
+  { updatedAt: 125 },
+]
+const native400 = []
 services.set('sessionController', {
-  list: async () => ({
-    items: [
-      { sessionId: 's-native', updatedAt: 123, cwd: '/p', projections: { values: { title: '原生标题' } } },
-      { sessionId: 's-blank', updatedAt: 124, cwd: '/p' },
-      { updatedAt: 125 },
-    ],
-  }),
+  // DSH 0.4.0-rc.1：list(signal) 只接收一个 AbortSignal。
+  list: async (signal) => {
+    native400.push(signal)
+    signal?.throwIfAborted()
+    return { items: nativeItems }
+  },
 })
 const nativeList = await svc.listSessions()
+assert.equal(native400.length, 1, '0.4 的单参 list 应只调用一次')
+assert.ok(native400[0] instanceof AbortSignal, '0.4 应把 AbortSignal 作为第一个参数传入')
 assert.equal(nativeList.ok, true)
 assert.equal(nativeList.sessions.length, 2, '没有 id 的条目应被丢弃')
 assert.equal(nativeList.sessions.find((x) => x.id === 's-native').title, '原生标题')
 assert.equal(nativeList.sessions.find((x) => x.id === 's-blank').title, '')
+services.delete('sessionController')
+
+const native300 = []
+services.set('sessionController', {
+  // DSH 0.3：list(request, signal) 两参。
+  list: async (request, signal) => {
+    native300.push([request, signal])
+    signal?.throwIfAborted()
+    return { items: nativeItems }
+  },
+})
+const legacyList = await svc.listSessions()
+assert.equal(native300.length, 1, '0.3 的两参 list 应只调用一次')
+assert.deepEqual(native300[0][0], {}, '0.3 的第一个参数应为空请求对象')
+assert.ok(native300[0][1] instanceof AbortSignal, '0.3 的第二个参数应为 AbortSignal')
+assert.equal(legacyList.ok, true)
+assert.equal(legacyList.sessions.length, 2)
 services.delete('sessionController')
 
 // ── 14. 兜底：sessionQuery + sessionProjections 投影缓存 ──────────────────

@@ -79,10 +79,13 @@ npm run verify
 
 ## 兼容性
 
-面向 DSH 0.3.0-rc.1：会话列表走原生 `sessionController.list`，标题读 `sessionProjections`
-的投影缓存，卡片注入读 `AssembleContext.session.id`。不声明 `tools` 服务依赖——本插件不注册
-任何模型工具，卡片只作为 `cosplay:card` runtime context 注入。
+面向 DSH 0.4.0-rc.1，同时兼容 0.3.0-rc.1（`engines.dsh: >=0.3.0-rc.1 <0.5.0-0`）：
 
+- 会话列表走原生 `sessionController.list`：0.4 起为 `list(signal)`，0.3 为 `list(request, signal)`，按声明参数个数兼容两代；
+- 标题读 `sessionProjections` 的投影缓存，卡片注入读 `AssembleContext.session.id`；
+- 客户端在 `ctx.remote.$mount(...)` 后用 `ctx.get` 直接取命名空间服务（0.4 为 `remote:cosplay`，0.3 为 `remote.cosplay`），不再注入 0.4 已弃用的 `remote.cosplay` 关联键。
+
+不声明 `tools` 服务依赖——本插件不注册任何模型工具，卡片只作为 `cosplay:card` runtime context 注入。
 对 0.2.x 保留兜底（`sessionQuery` + `sessionProjectionCache` + `scope.id`），但主路径是原生的。
 
 ## 已知限制

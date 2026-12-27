@@ -469,15 +469,26 @@ class CosplayRuntime extends TypertRemoteService {
   /**
    * 列出会话，供设置页的会话选择器使用。
    *
-   * 首选宿主自己的会话列表（0.3.0 的 `sessionController.list`）：它返回的 `SessionSummary`
+   * 首选宿主自己的会话列表（`sessionController.list`）：它返回的 `SessionSummary`
    * 已带 `projections.values.title`、`updatedAt`、`cwd`，与侧栏看到的是同一份数据，零额外 IO。
+   * DSH 0.4 起签名是 `list(signal)`；0.3 是 `list(request, signal)`，这里按声明参数个数兼容两代。
    * 宿主缺这个服务时退回 `sessionQuery.listSessions()` + 投影缓存 + 有界读日志兜底。
    */
+  async _listNativeSessions(controller) {
+    const signal = new AbortController().signal
+    if (controller.list.length >= 2) return controller.list({}, signal)
+    try {
+      return await controller.list(signal)
+    } catch (error) {
+      // 兜住 0.3 上被包装 / 可选参数导致 length < 2 的两参实现。
+      return controller.list({}, signal)
+    }
+  }
   async listSessions() {
     const controller = this._service('sessionController')
     if (controller !== undefined && typeof controller.list === 'function') {
       try {
-        const value = await controller.list({}, new AbortController().signal)
+        const value = await this._listNativeSessions(controller)
         if (Array.isArray(value?.items)) {
           const sessions = value.items.map((item) => ({
             id: typeof item?.sessionId === 'string' ? item.sessionId : '',
