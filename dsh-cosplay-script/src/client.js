@@ -930,7 +930,7 @@ window.__ModuleLoader__.load({
 
         sessionBinding,
 
-        h('div', { style: styles.fieldHint }, '会话剧本 v2.1.1 · 小卡通用骨架 / 大卡自由正文 · 每张卡独立扮演提示词'),
+        h('div', { style: styles.fieldHint }, '会话剧本 v2.1.2 · 小卡通用骨架 / 大卡自由正文 · 每张卡独立扮演提示词'),
       )
     }
   },

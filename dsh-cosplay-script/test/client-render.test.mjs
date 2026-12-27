@@ -138,5 +138,5 @@ test('client: 设置页 section 能渲染（无 TDZ / 空返回）', async () =>
   assert.ok(text.includes('小卡'), '应显示卡类型')
   assert.ok(text.includes('25~40 字符'), '总开关下应有阅读宽度提示')
   assert.equal(text.includes('本场提示（小卡）'), false, '本场提示 UI 已下线')
-  assert.ok(text.includes('会话剧本 v2.1.1'), '页脚版本应与插件版本一致')
+  assert.ok(text.includes('会话剧本 v2.1.2'), '页脚版本应与插件版本一致')
 })
